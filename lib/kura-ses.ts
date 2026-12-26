@@ -1,4 +1,4 @@
-// The globe's sounds, made in the browser (Web Audio): no audio files. Browsers allow sound only after a click,
+// The lottery machine's sounds, made in the browser (Web Audio): no audio files. Browsers allow sound only after a click,
 // so sesAc() must run inside the draw button's handler.
 let ctx: AudioContext | null = null
 
@@ -23,9 +23,10 @@ function nota(frek: number, bas: number, sure: number, guc: number, tip: Oscilla
   o.stop(t + sure + 0.02)
 }
 
-/** Balls knocking against each other while they are mixed. */
+/** Balls knocking against each other and the arms while the drum turns. */
 export function tikirti() {
-  nota(1100 + Math.random() * 1500, Math.random() * 0.03, 0.03, 0.04 + Math.random() * 0.05, "triangle", 700)
+  const kol = Math.random() < 0.12 // now and then a ball hits metal
+  nota((kol ? 2100 : 850) + Math.random() * 900, Math.random() * 0.03, kol ? 0.05 : 0.028, 0.03 + Math.random() * 0.06, "triangle", kol ? 1700 : 480)
 }
 
 /** The caught ball hitting something; guc 0-1. */
@@ -34,12 +35,13 @@ export function tok(guc: number) {
   nota(1300, 0, 0.03, 0.05 + 0.1 * guc, "triangle", 500)
 }
 
-let hava: GainNode | null = null
+let hiz: { ses: GainNode; suzgec: BiquadFilterNode } | null = null
 
-/** The blower: a loop of filtered noise that fades in and out. */
-export function ruzgar(acik: boolean) {
+/** The motor and the rolling pile: a loop of low noise that follows the drum's speed (0-1). */
+export function motor(h: number) {
   if (!ctx) return
-  if (!hava) {
+  if (!hiz) {
+    if (h <= 0) return
     const tampon = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
     const v = tampon.getChannelData(0)
     for (let i = 0; i < v.length; i++) v[i] = Math.random() * 2 - 1
@@ -47,15 +49,15 @@ export function ruzgar(acik: boolean) {
     kaynak.buffer = tampon
     kaynak.loop = true
     const suzgec = ctx.createBiquadFilter()
-    suzgec.type = "bandpass"
-    suzgec.frequency.value = 480
-    suzgec.Q.value = 0.6
-    hava = ctx.createGain()
-    hava.gain.value = 0
-    kaynak.connect(suzgec).connect(hava).connect(ctx.destination)
+    suzgec.type = "lowpass"
+    const ses = ctx.createGain()
+    ses.gain.value = 0
+    kaynak.connect(suzgec).connect(ses).connect(ctx.destination)
     kaynak.start()
+    hiz = { ses, suzgec }
   }
-  hava.gain.setTargetAtTime(acik ? 0.16 : 0, ctx.currentTime, acik ? 0.25 : 0.12)
+  hiz.ses.gain.setTargetAtTime(0.2 * h, ctx.currentTime, 0.08)
+  hiz.suzgec.frequency.setTargetAtTime(90 + 260 * h, ctx.currentTime, 0.08)
 }
 
 /** Ta-ta-ta-taaa. */

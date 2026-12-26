@@ -1,20 +1,19 @@
-// The lottery globe behind /kura: runs the physics (fizik.ts) and the drawing (cizim.ts) together. No React here.
+// The lottery machine behind /kura: runs the physics (fizik.ts) and the drawing (cizim.ts) together. No React here.
 import { Cizim } from "./cizim"
-import { Fizik, rampaZ, type Sesler } from "./fizik"
+import { Fizik, type Sesler } from "./fizik"
+import sahne from "./sahne.json"
 
 export class Kure {
   private kare = 0
   private son = 0
-  private bitti: (() => void) | null = null
+  private yanan = ""
 
-  /** Rejects if the browser has no WebGL2. */
-  static async kur(canvas: HTMLCanvasElement, nolar: number[], ses: Sesler) {
-    return new Kure(await Cizim.kur(canvas, Math.max(...nolar)), nolar, ses)
+  /** lamba(i, on): a lamp under the rail switches. Rejects if the browser has no WebGL2. */
+  static async kur(canvas: HTMLCanvasElement, nolar: number[], ses: Sesler, lamba: (i: number, acik: boolean) => void) {
+    return new Kure(await Cizim.kur(canvas, Math.max(...nolar)), new Fizik(nolar, ses), ses, lamba)
   }
 
-  private fizik: Fizik
-  private constructor(private cizim: Cizim, nolar: number[], private ses: Sesler) {
-    this.fizik = new Fizik(nolar, ses, () => this.bitti?.())
+  private constructor(private cizim: Cizim, private fizik: Fizik, private ses: Sesler, private lamba: (i: number, acik: boolean) => void) {
     this.ciz()
   }
 
@@ -23,10 +22,11 @@ export class Kure {
     this.ciz()
   }
 
-  /** Mixes the balls and drops this one through the gate. hemen: no animation. */
-  cek(no: number, bitti: () => void, hemen: boolean) {
-    this.bitti = bitti
-    this.fizik.cek(no, hemen)
+  /** Turns the drum until a ball falls. secildi: the ball enters the port; bitti: it lies on the rail. */
+  cek(secildi: (no: number) => void, bitti: (no: number) => void, hemen: boolean) {
+    this.fizik.secildi = secildi
+    this.fizik.bitti = bitti
+    this.fizik.cek(hemen)
     cancelAnimationFrame(this.kare)
     this.son = performance.now()
     const dongu = (t: number) => {
@@ -40,11 +40,16 @@ export class Kure {
 
   kapat() {
     cancelAnimationFrame(this.kare)
-    this.ses.ruzgar(false)
+    this.ses.motor(0)
   }
 
   private ciz() {
-    const { toplar, r, cikan } = this.fizik
-    this.cizim.ciz(toplar, r, cikan, cikan ? rampaZ(cikan.x) + 0.012 : 0)
+    const { toplar, raf, r, aci } = this.fizik
+    this.cizim.ciz([...toplar, ...raf], r, aci)
+    // a lamp is lit while a ball is above it
+    const yanan = sahne.lambalar.map(([x]) => (raf.some((t) => Math.abs(t.x - x) < 0.19 && t.z < 2.1) ? "1" : "0")).join("")
+    if (yanan === this.yanan) return
+    for (let i = 0; i < yanan.length; i++) if (yanan[i] !== (this.yanan[i] ?? "0")) this.lamba(i, yanan[i] === "1")
+    this.yanan = yanan
   }
 }

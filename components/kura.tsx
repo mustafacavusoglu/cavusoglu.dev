@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { Moon, Sun, Volume2, VolumeX } from "lucide-react"
-import { ruzgar, sesAc, tikirti, tok, zafer } from "@/lib/kura-ses"
+import { motor, sesAc, tikirti, tok, zafer } from "@/lib/kura-ses"
 import { Kure } from "@/lib/kure"
 import sahne from "@/lib/kure/sahne.json"
 
@@ -11,22 +11,23 @@ export type Film = { id: string; title: string; year: number | null; image: stri
 // IMDb serves any width from the same URL: ._V1_.jpg → ._V1_UX<w>_.jpg
 const poster = (url: string, w: number) => url.replace(/\._V1_.*\.jpg$/, `._V1_UX${w}_.jpg`)
 
-/** Every unwatched film is one numbered ball in the globe: ball n is havuz[n - 1]. */
+/** Every unwatched film is one numbered ball in the drum: ball n is havuz[n - 1]. */
 export function Kura({ filmler }: { filmler: Film[] }) {
   const [havuz, setHavuz] = useState<Film[] | null>(null)
   const [uyari, setUyari] = useState(false)
-  const [kalan, setKalan] = useState<number[]>([]) // balls still in the globe; a drawn ball does not go back
+  const [kalan, setKalan] = useState<number[]>([]) // balls still in the drum; a drawn ball does not go back
   const [hazir, setHazir] = useState(false)
   const [cekiliyor, setCekiliyor] = useState(false)
   const [cikan, setCikan] = useState<number | null>(null)
   const [sessiz, setSessiz] = useTercih("kura-sessiz")
   const tuval = useRef<HTMLCanvasElement>(null)
+  const lambalar = useRef<HTMLDivElement>(null)
   const kure = useRef<Kure | null>(null)
   const pencere = useRef<HTMLDialogElement>(null)
   const sessizRef = useRef(false)
   sessizRef.current = sessiz
 
-  // Whatever is on /filmler has been watched, so it never gets into the globe.
+  // Whatever is on /filmler has been watched, so it never gets into the drum.
   useEffect(() => {
     const basla = (izlenen: Set<string>) => {
       const l = filmler.filter((f) => !izlenen.has(f.id))
@@ -45,11 +46,9 @@ export function Kura({ filmler }: { filmler: Film[] }) {
     let kapat = () => {}
     const t = tuval.current!
     const sesli = (f: () => void) => void (sessizRef.current || f())
-    const kur = Kure.kur(t, havuz.map((_, i) => i + 1), {
-      ruzgar: (acik) => ruzgar(acik && !sessizRef.current),
-      tikirti: () => sesli(tikirti),
-      tok: (g) => sesli(() => tok(g)),
-    }).then((k) => {
+    const sesler = { motor: (h: number) => motor(sessizRef.current ? 0 : h), tikirti: () => sesli(tikirti), tok: (g: number) => sesli(() => tok(g)) }
+    const lamba = (i: number, acik: boolean) => lambalar.current?.children[i].classList.toggle("kura-yanik", acik)
+    const kur = Kure.kur(t, havuz.map((_, i) => i + 1), sesler, lamba).then((k) => {
       if (kapandi) return k.kapat()
       kure.current = k
       const goz = new ResizeObserver(() => k.boyutla())
@@ -61,7 +60,7 @@ export function Kura({ filmler }: { filmler: Film[] }) {
       }
     })
     // Without WebGL2 the machine stays empty, but the draw still works.
-    kur.catch((e) => console.warn("Küre çizilemiyor:", e)).then(() => kapandi || setHazir(true))
+    kur.catch((e) => console.warn("Makine çizilemiyor:", e)).then(() => kapandi || setHazir(true))
     return () => {
       kapandi = true
       kapat()
@@ -72,18 +71,20 @@ export function Kura({ filmler }: { filmler: Film[] }) {
     if (!kalan.length || cekiliyor) return
     pencere.current?.close()
     if (!sessiz) sesAc()
-    const no = kalan[Math.floor(Math.random() * kalan.length)] // same chance for every ball left
-    const afis = havuz![no - 1].image
-    if (afis) new Image().src = poster(afis, 400)
     setCikan(null)
     setCekiliyor(true)
-    const bitti = () => {
+    const secildi = (no: number) => {
+      const afis = havuz![no - 1].image
+      if (afis) new Image().src = poster(afis, 400)
+    }
+    const bitti = (no: number) => {
       setKalan((l) => l.filter((x) => x !== no))
       setCikan(no)
       setCekiliyor(false)
     }
-    if (kure.current) kure.current.cek(no, bitti, matchMedia("(prefers-reduced-motion: reduce)").matches)
-    else bitti()
+    // the ball that falls out of the drum decides; without a drum (no WebGL2) a random one
+    if (kure.current) kure.current.cek(secildi, bitti, matchMedia("(prefers-reduced-motion: reduce)").matches)
+    else bitti(kalan[Math.floor(Math.random() * kalan.length)])
   }
 
   const film = cikan === null ? null : havuz![cikan - 1]
@@ -98,7 +99,7 @@ export function Kura({ filmler }: { filmler: Film[] }) {
   }, [film])
 
   const sesDegistir = () => {
-    if (!sessiz) ruzgar(false)
+    if (!sessiz) motor(0)
     setSessiz(!sessiz)
   }
 
@@ -111,7 +112,7 @@ export function Kura({ filmler }: { filmler: Film[] }) {
             Film <br className="hidden lg:block" />
             Kurası
           </h1>
-          <p className="mt-3 text-body lg:mt-5">{havuz ? `Kürede izlemediğiniz ${kalan.length} film var. Her top bir film.` : "Filmler hazırlanıyor…"}</p>
+          <p className="mt-3 text-body lg:mt-5">{havuz ? `Fanusta izlemediğiniz ${kalan.length} film var. Her top bir film.` : "Filmler hazırlanıyor…"}</p>
           {uyari && <p className="mt-1 text-sm text-red-600">İzledikleriniz alınamadı, izlediğiniz bir film çıkabilir.</p>}
         </div>
         <div className="flex shrink-0 gap-2">
@@ -122,17 +123,19 @@ export function Kura({ filmler }: { filmler: Film[] }) {
         </div>
       </div>
 
-      {/* back render, live balls, front render (glass, brass, body), button cap: see lib/kure and film-kura/sahne/sahne.py */}
+      {/* the Blender render, the live balls and arms (with the front render drawn over them), the lamps, the button cap:
+          see lib/kure and film-kura/sahne/sahne.py */}
       <div
         className={`kura-sahne relative mx-auto ${hazir ? "" : "kura-bos"} ${cekiliyor ? "kura-cekiliyor" : ""}`}
         style={{ aspectRatio: `${sahne.en} / ${sahne.boy}`, "--dx": `${sahne.dugme[0]}%`, "--dy": `${sahne.dugme[1]}%`, "--dw": `${sahne.dugme[2]}%`, "--dw-n": sahne.dugme[2], "--ox": `-${sahne.dugme[0]}%`, "--oy": `-${sahne.dugme[1]}%` } as React.CSSProperties}
       >
         <img src="/kura/arka.webp" alt="" className="kura-arka" />
         <canvas ref={tuval} aria-hidden />
-        <img src="/kura/on.webp" alt="" />
-        {sahne.ampul.map(([x, y], i) => (
-          <i key={i} aria-hidden className="kura-ampul" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${(i % 4) * -0.15}s` }} />
-        ))}
+        <div ref={lambalar} aria-hidden>
+          {sahne.lambalar.map(([, x, y], i) => (
+            <i key={i} className="kura-lamba" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${i * -0.11}s` }} />
+          ))}
+        </div>
         <button onClick={cek} disabled={cekiliyor || !hazir} className="kura-dugme">
           <img src="/kura/dugme.webp" alt="" />
           <span>{cekiliyor ? "···" : "ÇEK"}</span>
@@ -183,8 +186,8 @@ function Bilet({ film, no }: { film: Film; no: number }) {
             <img src={poster(film.image, 400)} alt={`${film.title} afişi`} className="aspect-[2/3] w-[116px] shrink-0 rounded-[5px] object-cover shadow-[0_8px_22px_rgb(0_0_0/.35)] sm:w-[168px]" />
           )}
           <div className="min-w-0">
-            <span aria-label={`${no} numaralı top`} className="kura-top" style={{ "--renk": TOP_RENGI[no % TOP_RENGI.length] } as React.CSSProperties}>
-              <span>{no}</span>
+            <span aria-label={`${no} numaralı top`} className="kura-top" >
+              {no}
             </span>
             <h2 className="mt-3 text-2xl leading-[1.08] font-semibold tracking-tight text-balance break-words sm:text-[36px]">{film.title}</h2>
             {film.year && <p className="mt-2 text-lg text-body tabular-nums">{film.year}</p>}
@@ -202,9 +205,6 @@ function Bilet({ film, no }: { film: Film; no: number }) {
     </div>
   )
 }
-
-// same order as RENK in lib/kure/cizim.ts
-const TOP_RENGI = ["#f0b414", "#1c59cc", "#d11f22", "#0f9458", "#8230b0", "#f07314"]
 
 function Konfeti() {
   const [parcalar] = useState(() =>
@@ -284,13 +284,16 @@ body:has(.kura-sahne) { background: radial-gradient(120% 90% at 50% 38%, #fff 0%
 .kura-sahne > img, .kura-sahne > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; }
 /* the floor shadow fades out before the edge of the picture */
 .kura-arka { mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent), linear-gradient(0deg, transparent, #000 4%); mask-composite: intersect; }
-.kura-ampul { position: absolute; width: 5.4%; aspect-ratio: 1; margin: -2.7% 0 0 -2.7%; border-radius: 50%; pointer-events: none; mix-blend-mode: screen; background: radial-gradient(circle, rgb(255 196 110 / .75) 0%, rgb(255 140 40 / .28) 32%, transparent 68%); opacity: .55; }
-.kura-cekiliyor .kura-ampul { animation: kura-yan .6s steps(1) infinite; }
+/* a lit lamp: white-hot in the middle, orange glow around it */
+.kura-lamba { position: absolute; width: 9%; aspect-ratio: 1; margin: -4.5% 0 0 -4.5%; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .18s; background: radial-gradient(circle, #fffbe8 0%, #ffe08a 9%, #ff9a2e 15%, rgb(255 110 20 / .42) 24%, rgb(255 90 10 / .12) 45%, transparent 68%); }
+.kura-cekiliyor .kura-lamba { animation: kura-kosu 1.43s linear infinite; }
+.kura-cekiliyor .kura-lamba.kura-yanik, .kura-lamba.kura-yanik { opacity: 1; animation: none; }
 .kura-dugme { position: absolute; left: var(--dx); top: var(--dy); width: var(--dw); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; cursor: pointer; }
 /* the cap is rendered on a full-size transparent picture, so it lines up with the machine by itself */
 .kura-dugme img { position: absolute; max-width: none; width: calc(10000% / var(--dw-n)); left: 50%; top: 50%; translate: var(--ox) var(--oy); pointer-events: none; transition: filter .12s; }
-.kura-dugme span { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 3.9cqw; letter-spacing: .06em; color: #4a2500; text-shadow: 0 1px 0 rgb(255 235 170 / .75); }
+.kura-dugme span { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 3.1cqw; letter-spacing: .06em; color: #4a2500; text-shadow: 0 1px 0 rgb(255 235 170 / .75); }
 .kura-dugme { transition: scale .12s; }
+.kura-dugme::before { content: ""; position: absolute; inset: -22%; border-radius: 50%; }
 .kura-dugme:hover:enabled img { filter: brightness(1.12); }
 .kura-dugme:active:enabled, .kura-dugme:disabled { scale: .955; cursor: default; }
 .kura-dugme:active img, .kura-dugme:disabled img { filter: brightness(.82); }
@@ -310,8 +313,7 @@ body:has(.kura-sahne) { background: radial-gradient(120% 90% at 50% 38%, #fff 0%
   .kura-kocan { border-top: 0; border-left: 2px dashed rgb(0 0 0 / .3); }
 }
 :root[data-tema="koyu"] .kura-kagit { background: #211a1f; }
-.kura-top { display: inline-grid; place-items: center; width: 46px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 34% 28%, rgb(255 255 255 / .85), transparent 26%), radial-gradient(circle at 42% 38%, transparent 40%, rgb(0 0 0 / .5) 105%), var(--renk); box-shadow: 0 4px 8px rgb(0 0 0 / .3); }
-.kura-top span { display: grid; place-items: center; width: 27px; aspect-ratio: 1; border-radius: 50%; background: #fff; color: #111113; font: 700 13px/1 "Helvetica Neue", Arial, sans-serif; }
+.kura-top { display: inline-grid; place-items: center; width: 50px; aspect-ratio: 1; border-radius: 50%; color: #14110a; font: 700 18px/1 "Helvetica Neue", Arial, sans-serif; background: radial-gradient(circle at 36% 24%, rgb(255 255 255 / .9), transparent 22%), radial-gradient(circle at 42% 36%, #ffdf6b, #f0b51c 52%, #a86c05 105%); box-shadow: 0 4px 9px rgb(0 0 0 / .3); }
 .kura-konfeti { position: absolute; width: 9px; height: 14px; opacity: 0; animation: kura-dus 2.2s cubic-bezier(.1,.7,.4,1) both; }
 @keyframes kura-gel { from { opacity: 0; transform: translateY(24px) rotate(-3deg) scale(.85); } }
 @keyframes kura-dus {
@@ -319,6 +321,6 @@ body:has(.kura-sahne) { background: radial-gradient(120% 90% at 50% 38%, #fff 0%
   55% { opacity: 1; }
   100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 320px)) rotate(var(--r)); }
 }
-@keyframes kura-yan { 0% { opacity: 1; } 50% { opacity: .05; } }
+@keyframes kura-kosu { 0% { opacity: .9; } 22% { opacity: 0; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .kura-bilet { animation: none; } .kura-konfeti { display: none; } }
 `
