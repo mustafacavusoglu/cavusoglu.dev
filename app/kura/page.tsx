@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function KuraPage() {
   return (
-    <main lang="tr" className="relative overflow-x-clip pt-8 pb-10 lg:pt-6 lg:pb-3">
+    <main lang="tr" className="relative overflow-x-clip pt-7 pb-6 lg:py-0">
       <Kura filmler={filmler as Film[]} />
     </main>
   )
