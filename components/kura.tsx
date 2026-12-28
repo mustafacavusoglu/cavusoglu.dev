@@ -1,38 +1,44 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Moon, Sun, Volume2, VolumeX } from "lucide-react"
-import { motor, sesAc, tikirti, tok, zafer } from "@/lib/kura-ses"
-import { Kure } from "@/lib/kure"
-import sahne from "@/lib/kure/sahne.json"
+import { Bilet, Konfeti, poster, type Film } from "@/components/kura-bilet"
+import { sesAc, tik, zafer } from "@/lib/kura-ses"
 
-export type Film = { id: string; title: string; year: number | null; image: string | null; imdb: number | null }
+const YAN = 6 // posters kept on each side of the middle one; more than fit on the arch
+const TUR = 46 // posters that pass by in one draw
+const SURE = 7000 // ms
+const AKIS = 0.24 // posters per second while waiting for the first draw
 
-// IMDb serves any width from the same URL: ._V1_.jpg → ._V1_UX<w>_.jpg
-export const poster = (url: string, w: number) => url.replace(/\._V1_.*\.jpg$/, `._V1_UX${w}_.jpg`)
+type Afis = { film: Film; k: number } // k: React key, so a poster keeps its element while the strip moves on
+let sayac = 0
+const rastgele = <T,>(l: T[]) => l[Math.floor(Math.random() * l.length)]
+const afis = (film: Film): Afis => ({ film, k: sayac++ })
+const azHareket = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
-/** Every unwatched film is one numbered ball in the drum: ball n is havuz[n - 1]. */
 export function Kura({ filmler }: { filmler: Film[] }) {
-  const [havuz, setHavuz] = useState<Film[] | null>(null)
+  const [havuz, setHavuz] = useState<Film[] | null>(null) // films not watched yet
   const [uyari, setUyari] = useState(false)
-  const [kalan, setKalan] = useState<number[]>([]) // balls still in the drum; a drawn ball does not go back
-  const [hazir, setHazir] = useState(false)
-  const [cekiliyor, setCekiliyor] = useState(false)
-  const [cikan, setCikan] = useState<number | null>(null)
+  const [serit, setSerit] = useState<Afis[]>([])
+  const [donuyor, setDonuyor] = useState(false)
+  const [kazanan, setKazanan] = useState<number | null>(null) // index in serit
   const [sessiz, setSessiz] = useTercih("kura-sessiz")
-  const tuval = useRef<HTMLCanvasElement>(null)
-  const lambalar = useRef<HTMLDivElement>(null)
-  const kure = useRef<Kure | null>(null)
+  const cikan = useRef(new Set<string>()) // drawn since the page was opened; these do not come up again
+  const konum = useRef(YAN) // which poster is in the middle; fractional while moving
+  const kayacak = useRef(false) // the strip is about to lose its first poster
+  const kare = useRef(0)
+  const sahne = useRef<HTMLDivElement>(null)
+  const ibre = useRef<SVGSVGElement>(null)
   const pencere = useRef<HTMLDialogElement>(null)
   const sessizRef = useRef(false)
   sessizRef.current = sessiz
 
-  // Whatever is on /filmler has been watched, so it never gets into the drum.
+  // Whatever is on /filmler has been watched, so it never comes up.
   useEffect(() => {
     const basla = (izlenen: Set<string>) => {
       const l = filmler.filter((f) => !izlenen.has(f.id))
       setHavuz(l)
-      setKalan(l.map((_, i) => i + 1))
+      if (l.length) setSerit(Array.from({ length: YAN * 2 + 2 }, () => afis(rastgele(l))))
     }
     fetch("/api/filmler", { signal: AbortSignal.timeout(6000) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
@@ -40,116 +46,154 @@ export function Kura({ filmler }: { filmler: Film[] }) {
       .catch(() => (setUyari(true), basla(new Set())))
   }, [filmler])
 
-  useEffect(() => {
-    if (!havuz?.length) return
-    let kapandi = false
-    let kapat = () => {}
-    const t = tuval.current!
-    const sesli = (f: () => void) => void (sessizRef.current || f())
-    const sesler = { motor: (h: number) => motor(sessizRef.current ? 0 : h), tikirti: () => sesli(tikirti), tok: (g: number) => sesli(() => tok(g)) }
-    const lamba = (i: number, acik: boolean) => lambalar.current?.children[i].classList.toggle("kura-yanik", acik)
-    const kur = Kure.kur(t, havuz.map((_, i) => i + 1), sesler, lamba).then((k) => {
-      if (kapandi) return k.kapat()
-      kure.current = k
-      const goz = new ResizeObserver(() => k.boyutla())
-      goz.observe(t)
-      kapat = () => {
-        goz.disconnect()
-        k.kapat()
-        kure.current = null
-      }
+  /** Puts every poster on the arch: the top of an oval. They lean with it and fade out before its ends. */
+  const diz = useCallback(() => {
+    const el = sahne.current
+    if (!el) return
+    const afisler = el.querySelectorAll<HTMLElement>(".kura-afis"), w = afisler[0]?.offsetWidth ?? 0
+    const a = Math.max(el.clientWidth * 0.5, w * 1.7), b = a * 0.5, adim = (w * 1.16) / a
+    afisler.forEach((e, i) => {
+      const t = (i - konum.current) * adim, c = Math.cos(t), s = Math.sin(t)
+      const gor = Math.abs(t) < 1.5 ? Math.min(1, Math.max(0, (c - 0.4) / 0.34)) : 0
+      const buyu = 1 + 0.12 * Math.exp(-(((i - konum.current) / 0.55) ** 2)) // the one in the middle comes forward
+      e.style.visibility = gor > 0 ? "visible" : "hidden"
+      e.style.opacity = String(gor)
+      e.style.zIndex = String(Math.round(100 * c))
+      e.style.transform = `translate(-50%, 0) translate(${a * s}px, ${b * (1 - c)}px) rotate(${Math.atan2(b * s, a * c)}rad) scale(${buyu})`
     })
-    // Without WebGL2 the machine stays empty, but the draw still works.
-    kur.catch((e) => console.warn("Makine çizilemiyor:", e)).then(() => kapandi || setHazir(true))
-    return () => {
-      kapandi = true
-      kapat()
+  }, [])
+
+  useLayoutEffect(() => {
+    if (kayacak.current) konum.current -= 1
+    kayacak.current = false
+    diz()
+  }, [diz, serit])
+  useEffect(() => {
+    addEventListener("resize", diz)
+    return () => removeEventListener("resize", diz)
+  }, [diz])
+
+  // Before the first draw the posters drift by slowly.
+  useEffect(() => {
+    if (!havuz?.length || donuyor || kazanan !== null || azHareket()) return
+    let son = 0
+    const akis = (t: number) => {
+      if (!kayacak.current) {
+        konum.current += Math.min(0.05, son ? (t - son) / 1000 : 0) * AKIS
+        diz()
+        if (konum.current >= YAN + 1) {
+          kayacak.current = true
+          setSerit((l) => [...l.slice(1), afis(rastgele(havuz))])
+        }
+      }
+      son = t
+      kare.current = requestAnimationFrame(akis)
     }
-  }, [havuz])
+    kare.current = requestAnimationFrame(akis)
+    return () => cancelAnimationFrame(kare.current)
+  }, [havuz, donuyor, kazanan, diz])
 
   const cek = () => {
-    if (!kalan.length || cekiliyor) return
+    if (!havuz?.length || donuyor) return
     pencere.current?.close()
     if (!sessiz) sesAc()
-    setCikan(null)
-    setCekiliyor(true)
-    const secildi = (no: number) => {
-      const afis = havuz![no - 1].image
-      if (afis) new Image().src = poster(afis, 400)
+    let aday = havuz.filter((f) => !cikan.current.has(f.id))
+    if (!aday.length) {
+      cikan.current.clear()
+      aday = havuz
     }
-    const bitti = (no: number) => {
-      setKalan((l) => l.filter((x) => x !== no))
-      setCikan(no)
-      setCekiliyor(false)
-    }
-    // the ball that falls out of the drum decides; without a drum (no WebGL2) a random one
-    if (kure.current) kure.current.cek(secildi, bitti, matchMedia("(prefers-reduced-motion: reduce)").matches)
-    else bitti(kalan[Math.floor(Math.random() * kalan.length)])
+    const film = rastgele(aday) // same chance for every film left
+    cikan.current.add(film.id)
+    if (film.image) new Image().src = poster(film.image, 400)
+    const bas = Math.floor(konum.current) - YAN // keep what is on screen, drop what has gone by
+    konum.current -= bas
+    kayacak.current = false
+    setKazanan(null)
+    setSerit([...serit.slice(bas, bas + YAN * 2 + 2), ...Array.from({ length: TUR }, () => afis(rastgele(havuz))), afis(film), ...Array.from({ length: YAN + 1 }, () => afis(rastgele(havuz)))])
+    setDonuyor(true)
   }
 
-  const film = cikan === null ? null : havuz![cikan - 1]
+  // Runs once the new posters are on the page.
+  useEffect(() => {
+    if (!donuyor) return
+    const bas = konum.current, hedef = serit.length - YAN - 2, sure = azHareket() ? 1 : SURE
+    let t0 = 0, gecen = Math.round(bas), son = 0, egim = 0
+    const adim = (t: number) => {
+      t0 ||= t
+      const u = Math.min(1, (t - t0) / sure)
+      konum.current = u < 1 ? bas + (hedef - bas) * (1 - (1 - u) ** 3.7) : hedef
+      egim *= 0.84
+      const simdi = Math.round(konum.current)
+      if (simdi !== gecen) {
+        gecen = simdi
+        egim = 26 // the pointer is flicked by every poster that passes
+        if (!sessizRef.current && t - son > 45) {
+          son = t
+          tik(u)
+        }
+      }
+      diz()
+      if (ibre.current) ibre.current.style.transform = `rotate(${u < 1 ? egim : 0}deg)`
+      if (u < 1) return void (kare.current = requestAnimationFrame(adim))
+      setKazanan(hedef)
+      setDonuyor(false)
+    }
+    kare.current = requestAnimationFrame(adim)
+    return () => cancelAnimationFrame(kare.current)
+  }, [donuyor, serit, diz])
+
+  const film = kazanan === null ? null : serit[kazanan].film
   useEffect(() => {
     if (!film) return
-    // a beat to read the ball's number before the ticket covers it
+    // a beat to see which poster it stopped on before the ticket covers it
     const z = setTimeout(() => {
       if (!sessizRef.current) zafer()
       pencere.current?.showModal()
-    }, 700)
+    }, 1000)
     return () => clearTimeout(z)
   }, [film])
 
-  const sesDegistir = () => {
-    if (!sessiz) motor(0)
-    setSessiz(!sessiz)
-  }
-
   return (
     <>
-      <style>{CSS}</style>
-      <div className="flex items-start justify-between gap-4 px-5 sm:px-8 lg:absolute lg:inset-x-0 lg:top-10 lg:px-12">
-        <div className="min-w-0 lg:max-w-[260px]">
-          <h1 className="text-[34px] leading-[1] font-semibold tracking-[-0.035em] sm:text-[44px] lg:text-[clamp(48px,4.6vw,76px)] lg:leading-[.94]">
-            Film <br className="hidden lg:block" />
-            Kurası
-          </h1>
-          <p className="mt-3 text-body lg:mt-5">{havuz ? `Fanusta izlemediğiniz ${kalan.length} film var. Her top bir film.` : "Filmler hazırlanıyor…"}</p>
+      <div className="flex items-start justify-between gap-4 px-5 sm:px-8 lg:px-12">
+        <div className="min-w-0">
+          <h1 className="text-[34px] leading-none font-semibold tracking-[-0.035em] sm:text-[44px] lg:text-[52px]">Film Kurası</h1>
+          <p className="mt-3 text-body">{havuz ? `İzlemediğiniz ${havuz.length} film var, hangisi çıkacak?` : "Filmler hazırlanıyor…"}</p>
           {uyari && <p className="mt-1 text-sm text-red-600">İzledikleriniz alınamadı, izlediğiniz bir film çıkabilir.</p>}
         </div>
         <div className="flex shrink-0 gap-2">
-          <Dugme ad={sessiz ? "Sesi aç" : "Sesi kapat"} onClick={sesDegistir}>
+          <Dugme ad={sessiz ? "Sesi aç" : "Sesi kapat"} onClick={() => setSessiz(!sessiz)}>
             {sessiz ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </Dugme>
           <Tema />
         </div>
       </div>
 
-      {/* the Blender render, the live balls and arms (with the front render drawn over them), the lamps, the button cap:
-          see lib/kure and film-kura/sahne/sahne.py */}
-      <div
-        className={`kura-sahne relative mx-auto ${hazir ? "" : "kura-bos"} ${cekiliyor ? "kura-cekiliyor" : ""}`}
-        style={{ aspectRatio: `${sahne.en} / ${sahne.boy}`, "--dx": `${sahne.dugme[0]}%`, "--dy": `${sahne.dugme[1]}%`, "--dw": `${sahne.dugme[2]}%`, "--dw-n": sahne.dugme[2], "--ox": `-${sahne.dugme[0]}%`, "--oy": `-${sahne.dugme[1]}%` } as React.CSSProperties}
-      >
-        <img src="/kura/arka.webp" alt="" className="kura-arka" />
-        <canvas ref={tuval} aria-hidden />
-        <div ref={lambalar} aria-hidden>
-          {sahne.lambalar.map(([, x, y], i) => (
-            <i key={i} className="kura-lamba" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${i * -0.11}s` }} />
+      <div className="flex flex-1 flex-col items-center justify-center py-6">
+        <div ref={sahne} className={`kura-sahne ${film ? "kura-bitti" : ""}`}>
+          {serit.map(({ film: f, k }, i) => (
+            <div key={k} className={`kura-afis ${kazanan === i ? "kura-kazanan" : ""}`}>
+              <div>{f.image ? <img src={poster(f.image, 400)} alt="" /> : <span>{f.title}</span>}</div>
+            </div>
           ))}
+          <svg ref={ibre} aria-hidden viewBox="0 -4 40 63" className="kura-ibre">
+            <path d="M20 57L4 20a17 17 0 1 1 32 0Z" fill="#f5c518" stroke="#111113" strokeWidth="2.5" strokeLinejoin="round" />
+            <circle cx="20" cy="15" r="5" fill="#111113" />
+          </svg>
         </div>
-        <button onClick={cek} disabled={cekiliyor || !hazir} className="kura-dugme">
-          <img src="/kura/dugme.webp" alt="" />
-          <span>{cekiliyor ? "···" : "ÇEK"}</span>
-        </button>
+        <div className="kura-alt">
+          <button onClick={cek} disabled={donuyor || !havuz?.length} className="kura-dugme">
+            {donuyor ? "Çekiliyor…" : film ? "Tekrar Çek" : "Film Çek"}
+          </button>
+          <p aria-live="polite" className="mt-5 min-h-12 max-w-[340px] px-5 text-center text-body">
+            {film && (
+              <>
+                Çıkan film: <span className="font-medium text-ink">{film.title}</span>, IMDb {film.imdb?.toFixed(1) ?? "puanı yok"}
+              </>
+            )}
+          </p>
+        </div>
       </div>
-
-      <p aria-live="polite" className="min-h-12 px-5 text-center text-body lg:absolute lg:bottom-12 lg:left-12 lg:max-w-[250px] lg:px-0 lg:text-left">
-        {film && (
-          <>
-            <span className="block text-sm">Son çıkan, {cikan} numara</span>
-            <span className="font-medium text-ink">{film.title}</span>, IMDb {film.imdb?.toFixed(1) ?? "puanı yok"}
-          </>
-        )}
-      </p>
 
       <dialog
         ref={pencere}
@@ -160,7 +204,7 @@ export function Kura({ filmler }: { filmler: Film[] }) {
         {film && (
           <div key={film.id} className="relative w-full max-w-[680px]">
             <Konfeti />
-            <Bilet film={film} no={cikan!} />
+            <Bilet film={film} />
             <div className="relative z-20 mt-5 flex justify-center gap-3">
               <button autoFocus onClick={cek} className="min-h-12 rounded-md bg-[#f5c518] px-6 font-semibold text-black hover:bg-[#ffd541]">
                 Tekrar Çek
@@ -176,63 +220,8 @@ export function Kura({ filmler }: { filmler: Film[] }) {
   )
 }
 
-/** The winner, printed on a cinema ticket: the stub carries the IMDb score. */
-export function Bilet({ film, no }: { film: Film; no?: number }) {
-  return (
-    <div className="kura-bilet">
-      <div className="kura-kagit flex flex-col sm:flex-row">
-        <div className="flex min-w-0 flex-1 items-center gap-4 p-5 sm:gap-7 sm:p-7">
-          {film.image && (
-            <img src={poster(film.image, 400)} alt={`${film.title} afişi`} className="aspect-[2/3] w-[116px] shrink-0 rounded-[5px] object-cover shadow-[0_8px_22px_rgb(0_0_0/.35)] sm:w-[168px]" />
-          )}
-          <div className="min-w-0">
-            {no && (
-              <span aria-label={`${no} numaralı top`} className="kura-top">
-                {no}
-              </span>
-            )}
-            <h2 className="mt-3 text-2xl leading-[1.08] font-semibold tracking-tight text-balance break-words sm:text-[36px]">{film.title}</h2>
-            {film.year && <p className="mt-2 text-lg text-body tabular-nums">{film.year}</p>}
-            <a href={`https://www.imdb.com/title/${film.id}/`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-body underline underline-offset-4 hover:text-ink">
-              IMDb&apos;de aç
-            </a>
-          </div>
-        </div>
-        <div className="kura-kocan flex h-[92px] shrink-0 items-center justify-center gap-4 sm:h-auto sm:w-[168px] sm:flex-col sm:gap-1">
-          <span className="text-sm font-semibold">IMDb puanı</span>
-          <span className="text-5xl font-semibold tracking-tight tabular-nums sm:text-[64px] sm:leading-none">{film.imdb?.toFixed(1) ?? "–"}</span>
-          {film.imdb === null && <span className="text-xs">Henüz puan yok</span>}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-export function Konfeti() {
-  const [parcalar] = useState(() =>
-    Array.from({ length: 70 }, (_, i) => {
-      const yon = Math.random() * Math.PI * 2
-      const hiz = 140 + Math.random() * 340
-      return {
-        "--x": `${Math.cos(yon) * hiz}px`,
-        "--y": `${Math.sin(yon) * hiz * 0.6 - 140}px`,
-        "--r": `${Math.random() * 900 - 450}deg`,
-        background: ["#f5c518", "#1f4fd1", "#d6402b", "#f7ecd0"][i % 4],
-        animationDelay: `${Math.random() * 150}ms`,
-      } as React.CSSProperties
-    }),
-  )
-  return (
-    <div aria-hidden className="pointer-events-none absolute top-1/3 left-1/2 z-10">
-      {parcalar.map((p, i) => (
-        <i key={i} className="kura-konfeti" style={p} />
-      ))}
-    </div>
-  )
-}
-
 /** A yes/no choice remembered in this browser. */
-export function useTercih(anahtar: string) {
+function useTercih(anahtar: string) {
   const [acik, setAcik] = useState(false)
   useEffect(() => {
     try {
@@ -251,7 +240,7 @@ export function useTercih(anahtar: string) {
 }
 
 /** Light by default whatever the OS says. Only this page has a dark mode. */
-export function Tema() {
+function Tema() {
   const [koyu, setKoyu] = useTercih("kura-koyu")
   useEffect(() => {
     document.documentElement.dataset.tema = koyu ? "koyu" : "acik"
@@ -264,7 +253,7 @@ export function Tema() {
   )
 }
 
-export function Dugme({ ad, onClick, children }: { ad: string; onClick: () => void; children: React.ReactNode }) {
+function Dugme({ ad, onClick, children }: { ad: string; onClick: () => void; children: React.ReactNode }) {
   return (
     <button onClick={onClick} aria-label={ad} title={ad} className="grid size-11 place-items-center rounded-md border border-line text-ink hover:bg-code">
       {children}
@@ -272,57 +261,3 @@ export function Dugme({ ad, onClick, children }: { ad: string; onClick: () => vo
   )
 }
 
-export const CSS = `
-:root[data-tema="koyu"] {
-  color-scheme: dark;
-  --color-ink: #f2f2f5; --color-body: #b4b4be; --color-line: #33333c; --color-code: #1e1e25;
-}
-:root[data-tema="koyu"] body { background: #121217; }
-body:has(.kura-sahne) { background: radial-gradient(120% 90% at 50% 38%, #fff 0%, #f1f3f7 45%, #d3d8e1 100%) fixed; }
-:root[data-tema="koyu"] body:has(.kura-sahne) { background: radial-gradient(90% 80% at 50% 40%, #3a1a1e 0%, #1a0f14 48%, #0a080b 100%) fixed; }
-.kura-sahne { container-type: inline-size; width: min(100vw, (100dvh - 190px) * .759, 820px); transition: opacity .7s, transform .7s cubic-bezier(.2,.8,.3,1); }
-@media (min-width: 1024px) { .kura-sahne { width: min(100vw - 600px, (100dvh - 12px) * .759, 1000px); } }
-.kura-bos { opacity: 0; transform: translateY(14px); }
-.kura-sahne > img, .kura-sahne > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; }
-/* the floor shadow fades out before the edge of the picture */
-.kura-arka { mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent), linear-gradient(0deg, transparent, #000 4%); mask-composite: intersect; }
-/* a lit lamp: white-hot in the middle, orange glow around it */
-.kura-lamba { position: absolute; width: 9%; aspect-ratio: 1; margin: -4.5% 0 0 -4.5%; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .18s; background: radial-gradient(circle, #fffbe8 0%, #ffe08a 9%, #ff9a2e 15%, rgb(255 110 20 / .42) 24%, rgb(255 90 10 / .12) 45%, transparent 68%); }
-.kura-cekiliyor .kura-lamba { animation: kura-kosu 1.43s linear infinite; }
-.kura-cekiliyor .kura-lamba.kura-yanik, .kura-lamba.kura-yanik { opacity: 1; animation: none; }
-.kura-dugme { position: absolute; left: var(--dx); top: var(--dy); width: var(--dw); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; cursor: pointer; }
-/* the cap is rendered on a full-size transparent picture, so it lines up with the machine by itself */
-.kura-dugme img { position: absolute; max-width: none; width: calc(10000% / var(--dw-n)); left: 50%; top: 50%; translate: var(--ox) var(--oy); pointer-events: none; transition: filter .12s; }
-.kura-dugme span { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 3.1cqw; letter-spacing: .06em; color: #4a2500; text-shadow: 0 1px 0 rgb(255 235 170 / .75); }
-.kura-dugme { transition: scale .12s; }
-.kura-dugme::before { content: ""; position: absolute; inset: -22%; border-radius: 50%; }
-.kura-dugme:hover:enabled img { filter: brightness(1.12); }
-.kura-dugme:active:enabled, .kura-dugme:disabled { scale: .955; cursor: default; }
-.kura-dugme:active img, .kura-dugme:disabled img { filter: brightness(.82); }
-.kura-dugme:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-.kura-pencere[open] { display: grid; }
-.kura-pencere::backdrop { background: rgb(10 10 14 / .72); }
-.kura-bilet { filter: drop-shadow(0 24px 40px rgb(0 0 0 / .5)); animation: kura-gel .6s cubic-bezier(.2,.9,.3,1.2); }
-/* punched notches where the stub tears off: left and right on a phone, top and bottom on a wide screen */
-.kura-kagit {
-  --k: 92px; border-radius: 12px; overflow: hidden; background: #fffdf8;
-  mask: radial-gradient(circle 11px at 0 calc(100% - var(--k)), #0000 97%, #000), radial-gradient(circle 11px at 100% calc(100% - var(--k)), #0000 97%, #000);
-  mask-composite: intersect;
-}
-.kura-kocan { background: #f5c518; color: #111113; border-top: 2px dashed rgb(0 0 0 / .3); }
-@media (min-width: 640px) {
-  .kura-kagit { --k: 168px; mask-image: radial-gradient(circle 13px at calc(100% - var(--k)) 0, #0000 97%, #000), radial-gradient(circle 13px at calc(100% - var(--k)) 100%, #0000 97%, #000); }
-  .kura-kocan { border-top: 0; border-left: 2px dashed rgb(0 0 0 / .3); }
-}
-:root[data-tema="koyu"] .kura-kagit { background: #211a1f; }
-.kura-top { display: inline-grid; place-items: center; width: 50px; aspect-ratio: 1; border-radius: 50%; color: #14110a; font: 700 18px/1 "Helvetica Neue", Arial, sans-serif; background: radial-gradient(circle at 36% 24%, rgb(255 255 255 / .9), transparent 22%), radial-gradient(circle at 42% 36%, #ffdf6b, #f0b51c 52%, #a86c05 105%); box-shadow: 0 4px 9px rgb(0 0 0 / .3); }
-.kura-konfeti { position: absolute; width: 9px; height: 14px; opacity: 0; animation: kura-dus 2.2s cubic-bezier(.1,.7,.4,1) both; }
-@keyframes kura-gel { from { opacity: 0; transform: translateY(24px) rotate(-3deg) scale(.85); } }
-@keyframes kura-dus {
-  0% { opacity: 1; transform: none; }
-  55% { opacity: 1; }
-  100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 320px)) rotate(var(--r)); }
-}
-@keyframes kura-kosu { 0% { opacity: .9; } 22% { opacity: 0; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .kura-bilet { animation: none; } .kura-konfeti { display: none; } }
-`
