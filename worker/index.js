@@ -220,19 +220,7 @@ export class Resumes extends DurableObject {
   }
   async published() {
     const id = await this.pub();
-    const cv = (id && (await this.ctx.storage.get("r:" + id))) || (await this.list())[0] || null;
-    return cv && !(await this.ctx.storage.get("fix:1")) ? this.fix(cv) : cv;
-  }
-  // One-off edit of the live CV, run once and then removed from the code. The old text stays under "bak:1".
-  async fix(old) {
-    const edits = [
-      ["infrastructure on **OpenShift** using", "infrastructure on **Kubernetes (OpenShift)** using"],
-      ["MLOps workflows on OpenShift,", "MLOps workflows on Kubernetes (OpenShift),"],
-      ["**Languages:** Python, Rust, SQL", "**Languages:** Python, SQL"],
-    ];
-    const cv = { ...old, md: edits.reduce((md, [a, b]) => md.replace(a, b), old.md), updated: Date.now() };
-    await this.ctx.storage.put({ "bak:1": old, ["r:" + cv.id]: cv, "fix:1": true });
-    return cv;
+    return (id && (await this.ctx.storage.get("r:" + id))) || (await this.list())[0] || null;
   }
   async save(doc) {
     await this.ctx.storage.put("r:" + doc.id, doc);
