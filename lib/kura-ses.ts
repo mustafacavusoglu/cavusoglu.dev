@@ -29,6 +29,11 @@ export function tikirti() {
   nota((kol ? 2100 : 850) + Math.random() * 900, Math.random() * 0.03, kol ? 0.05 : 0.028, 0.03 + Math.random() * 0.06, "triangle", kol ? 1700 : 480)
 }
 
+/** A poster passing the pointer; u (0-1) is how far the draw is: louder and deeper as it slows down. */
+export function tik(u: number) {
+  nota(1500 - 500 * u, 0, 0.045, 0.1 + 0.16 * u, "triangle", 420)
+}
+
 /** The caught ball hitting something; guc 0-1. */
 export function tok(guc: number) {
   nota(420, 0, 0.11, 0.1 + 0.3 * guc, "sine", 130)

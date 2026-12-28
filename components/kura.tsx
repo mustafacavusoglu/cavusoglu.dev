@@ -9,7 +9,7 @@ import sahne from "@/lib/kure/sahne.json"
 export type Film = { id: string; title: string; year: number | null; image: string | null; imdb: number | null }
 
 // IMDb serves any width from the same URL: ._V1_.jpg → ._V1_UX<w>_.jpg
-const poster = (url: string, w: number) => url.replace(/\._V1_.*\.jpg$/, `._V1_UX${w}_.jpg`)
+export const poster = (url: string, w: number) => url.replace(/\._V1_.*\.jpg$/, `._V1_UX${w}_.jpg`)
 
 /** Every unwatched film is one numbered ball in the drum: ball n is havuz[n - 1]. */
 export function Kura({ filmler }: { filmler: Film[] }) {
@@ -177,7 +177,7 @@ export function Kura({ filmler }: { filmler: Film[] }) {
 }
 
 /** The winner, printed on a cinema ticket: the stub carries the IMDb score. */
-function Bilet({ film, no }: { film: Film; no: number }) {
+export function Bilet({ film, no }: { film: Film; no?: number }) {
   return (
     <div className="kura-bilet">
       <div className="kura-kagit flex flex-col sm:flex-row">
@@ -186,9 +186,11 @@ function Bilet({ film, no }: { film: Film; no: number }) {
             <img src={poster(film.image, 400)} alt={`${film.title} afişi`} className="aspect-[2/3] w-[116px] shrink-0 rounded-[5px] object-cover shadow-[0_8px_22px_rgb(0_0_0/.35)] sm:w-[168px]" />
           )}
           <div className="min-w-0">
-            <span aria-label={`${no} numaralı top`} className="kura-top" >
-              {no}
-            </span>
+            {no && (
+              <span aria-label={`${no} numaralı top`} className="kura-top">
+                {no}
+              </span>
+            )}
             <h2 className="mt-3 text-2xl leading-[1.08] font-semibold tracking-tight text-balance break-words sm:text-[36px]">{film.title}</h2>
             {film.year && <p className="mt-2 text-lg text-body tabular-nums">{film.year}</p>}
             <a href={`https://www.imdb.com/title/${film.id}/`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-body underline underline-offset-4 hover:text-ink">
@@ -206,7 +208,7 @@ function Bilet({ film, no }: { film: Film; no: number }) {
   )
 }
 
-function Konfeti() {
+export function Konfeti() {
   const [parcalar] = useState(() =>
     Array.from({ length: 70 }, (_, i) => {
       const yon = Math.random() * Math.PI * 2
@@ -230,7 +232,7 @@ function Konfeti() {
 }
 
 /** A yes/no choice remembered in this browser. */
-function useTercih(anahtar: string) {
+export function useTercih(anahtar: string) {
   const [acik, setAcik] = useState(false)
   useEffect(() => {
     try {
@@ -249,7 +251,7 @@ function useTercih(anahtar: string) {
 }
 
 /** Light by default whatever the OS says. Only this page has a dark mode. */
-function Tema() {
+export function Tema() {
   const [koyu, setKoyu] = useTercih("kura-koyu")
   useEffect(() => {
     document.documentElement.dataset.tema = koyu ? "koyu" : "acik"
@@ -262,7 +264,7 @@ function Tema() {
   )
 }
 
-function Dugme({ ad, onClick, children }: { ad: string; onClick: () => void; children: React.ReactNode }) {
+export function Dugme({ ad, onClick, children }: { ad: string; onClick: () => void; children: React.ReactNode }) {
   return (
     <button onClick={onClick} aria-label={ad} title={ad} className="grid size-11 place-items-center rounded-md border border-line text-ink hover:bg-code">
       {children}
@@ -270,7 +272,7 @@ function Dugme({ ad, onClick, children }: { ad: string; onClick: () => void; chi
   )
 }
 
-const CSS = `
+export const CSS = `
 :root[data-tema="koyu"] {
   color-scheme: dark;
   --color-ink: #f2f2f5; --color-body: #b4b4be; --color-line: #33333c; --color-code: #1e1e25;
