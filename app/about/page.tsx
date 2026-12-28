@@ -79,7 +79,7 @@ export default function AboutPage() {
                     </div>
                     <div className="flex items-center gap-3 text-muted-foreground">
                       <Linkedin className="h-4 w-4" />
-                      <a href="https://www.linkedin.com/in/mustafacavusoglu/" target="_blank" rel="noopener noreferrer" className="hover:text-primary">
+                      <a href="https://www.linkedin.com/in/mustafacavusoglu12/" target="_blank" rel="noopener noreferrer" className="hover:text-primary">
                         LinkedIn Profile
                       </a>
                     </div>
